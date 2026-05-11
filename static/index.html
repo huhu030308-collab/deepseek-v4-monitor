@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepSeek V4 用量监控</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg-root: #0a0a0f;
+    --bg-panel: #111118;
+    --bg-card: #161620;
+    --border: #1e1e2e;
+    --border-active: #2a2a3e;
+    --text-primary: #e4e4ec;
+    --text-secondary: #8888a0;
+    --text-muted: #5c5c72;
+    --accent-indigo: #6366f1;
+    --accent-amber: #f59e0b;
+    --accent-green: #10b981;
+    --accent-red: #ef4444;
+    --accent-cyan: #06b6d4;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', monospace;
+    --font-sans: 'Noto Sans SC', 'Inter', system-ui, sans-serif;
+    --radius: 2px;
+    --transition: 120ms ease;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg-root);
+    color: var(--text-primary);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── 顶栏 ── */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; height: 44px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8125rem;
+  }
+  .topbar-brand {
+    font-family: var(--font-mono); font-weight: 600; font-size: 0.8125rem;
+    color: var(--text-primary); letter-spacing: 0.04em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .topbar-brand .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-green); }
+  .topbar-controls { display: flex; gap: 10px; align-items: center; }
+  .topbar-controls select, .topbar-controls button {
+    font-family: var(--font-mono); font-size: 0.75rem;
+    background: var(--bg-card); color: var(--text-secondary);
+    border: 1px solid var(--border); padding: 4px 10px;
+    cursor: pointer; transition: border var(--transition);
+    -webkit-appearance: none; appearance: none;
+  }
+  .topbar-controls select:hover, .topbar-controls button:hover { border-color: var(--border-active); color: var(--text-primary); }
+  .topbar-controls select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238888a0'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 8px center; padding-right: 24px;
+  }
+  .toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.75rem; }
+  .toggle input { accent-color: var(--accent-indigo); }
+
+  /* ── 数据卡片 ── */
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 1px; background: var(--border); }
+  .tile {
+    background: var(--bg-panel); padding: 14px 18px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .tile-label {
+    font-size: 0.75rem; font-weight: 500;
+    color: var(--text-muted); letter-spacing: 0.04em;
+  }
+  .tile-value {
+    font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600;
+    color: var(--text-primary); line-height: 1.1;
+  }
+  .tile-sub { font-size: 0.7rem; color: var(--text-muted); }
+  .tile-value.amber { color: var(--accent-amber); }
+  .tile-value.green { color: var(--accent-green); }
+  .tile-value.indigo { color: var(--accent-indigo); }
+  .tile-value.cyan { color: var(--accent-cyan); }
+
+  /* ── 主内容区 ── */
+  .main-row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1px; background: var(--border); }
+  .panel {
+    background: var(--bg-panel); padding: 14px 18px;
+    display: flex; flex-direction: column;
+  }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .panel-title {
+    font-size: 0.75rem; font-weight: 600;
+    color: var(--text-muted); letter-spacing: 0.04em;
+  }
+
+  /* ── 模型卡片 ── */
+  .model-list { display: flex; flex-direction: column; gap: 6px; }
+  .model-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; background: var(--bg-card);
+    font-size: 0.75rem;
+  }
+  .model-badge {
+    font-family: var(--font-mono); font-size: 0.625rem; font-weight: 600;
+    padding: 2px 8px; letter-spacing: 0.04em; color: #0a0a0f;
+  }
+  .badge-flash { background: var(--accent-green); }
+  .badge-pro { background: var(--accent-indigo); }
+  .model-meta { color: var(--text-secondary); margin-left: auto; font-family: var(--font-mono); font-size: 0.7rem; }
+
+  /* ── Token 明细区 ── */
+  .token-detail-grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 1px;
+    background: var(--border); margin-bottom: 1px;
+  }
+  .token-card {
+    background: var(--bg-panel); padding: 12px 16px; text-align: center;
+  }
+  .token-card .label { font-size: 0.7rem; color: var(--text-muted); margin-bottom: 2px; }
+  .token-card .val { font-family: var(--font-mono); font-size: 1.15rem; font-weight: 600; }
+  .token-card .sub { font-size: 0.65rem; color: var(--text-muted); margin-top: 1px; }
+
+  /* ── 表格 ── */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.6875rem; }
+  thead th {
+    text-align: left; padding: 5px 8px; color: var(--text-muted);
+    font-weight: 500; letter-spacing: 0.04em;
+    border-bottom: 1px solid var(--border); position: sticky; top: 0;
+    background: var(--bg-panel); white-space: nowrap;
+  }
+  tbody td { padding: 4px 8px; color: var(--text-secondary); border-bottom: 1px solid var(--bg-card); white-space: nowrap; }
+  tbody tr:hover td { background: var(--bg-card); color: var(--text-primary); }
+  .status-ok { color: var(--accent-green); }
+  .status-err { color: var(--accent-red); }
+  .cache-hit { color: var(--accent-amber); }
+  .token-bar-wrap { width: 44px; height: 4px; background: var(--border); display: inline-block; vertical-align: middle; }
+  .token-bar-fill { height: 100%; background: var(--accent-indigo); }
+
+  /* ── 分页 ── */
+  .pagination-bar { display: flex; gap: 10px; align-items: center; padding: 8px 18px; background: var(--bg-panel); font-size: 0.75rem; color: var(--text-muted); }
+  .pagination-bar button {
+    font-size: 0.75rem;
+    background: var(--bg-card); color: var(--text-secondary);
+    border: 1px solid var(--border); padding: 3px 12px; cursor: pointer;
+  }
+  .pagination-bar button:hover { border-color: var(--border-active); color: var(--text-primary); }
+  .pagination-bar button:disabled { opacity: 0.3; cursor: default; }
+  .bottom-section { display: grid; gap: 1px; background: var(--border); }
+  .empty-state { text-align: center; padding: 36px 20px; color: var(--text-muted); font-size: 0.8125rem; }
+
+  canvas { width: 100% !important; }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr 1fr; }
+    .main-row { grid-template-columns: 1fr; }
+    .token-detail-grid { grid-template-columns: 1fr 1fr; }
+    .topbar { flex-direction: column; height: auto; padding: 8px 14px; gap: 6px; }
+  }
+  @media (max-width: 500px) {
+    .grid { grid-template-columns: 1fr; }
+    .token-detail-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶栏 -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <span class="dot" id="statusDot"></span>
+    DeepSeek V4 用量监控
+  </div>
+  <div class="topbar-controls">
+    <label class="toggle">
+      <input type="checkbox" id="autoRefresh" checked> 自动刷新
+    </label>
+    <select id="dateRange">
+      <option value="7">近7天</option>
+      <option value="30" selected>近30天</option>
+      <option value="90">近90天</option>
+      <option value="365">近一年</option>
+    </select>
+    <button onclick="updateAll()">刷新</button>
+  </div>
+</div>
+
+<!-- 概览卡片 -->
+<div class="grid">
+  <div class="tile">
+    <span class="tile-label">今日 Token 消耗</span>
+    <span class="tile-value green" id="todayTokens">--</span>
+    <span class="tile-sub" id="todayRequests">0 次请求</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">今日费用</span>
+    <span class="tile-value amber" id="todayCost">$0.00</span>
+    <span class="tile-sub" id="weekCost">本周 $0.00</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">本月用量</span>
+    <span class="tile-value indigo" id="monthTokens">--</span>
+    <span class="tile-sub" id="monthCost">费用 $0.00</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">累计请求次数</span>
+    <span class="tile-value cyan" id="totalRequests">--</span>
+    <span class="tile-sub" id="totalCost">累计 $0.00</span>
+  </div>
+</div>
+
+<!-- Token 消耗明细数 -->
+<div class="token-detail-grid panel" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:1px;background:var(--border);">
+  <div class="token-card">
+    <div class="label">提示 Token</div>
+    <div class="val" style="color:var(--accent-cyan)" id="totalPrompt">--</div>
+    <div class="sub">输入消耗</div>
+  </div>
+  <div class="token-card">
+    <div class="label">补全 Token</div>
+    <div class="val" style="color:var(--accent-indigo)" id="totalCompletion">--</div>
+    <div class="sub">输出消耗</div>
+  </div>
+  <div class="token-card">
+    <div class="label">缓存命中 Token</div>
+    <div class="val" style="color:var(--accent-amber)" id="totalCached">--</div>
+    <div class="sub" id="cacheRate">命中率 --%</div>
+  </div>
+  <div class="token-card">
+    <div class="label">推理 Token</div>
+    <div class="val" style="color:var(--accent-green)" id="totalReasoning">--</div>
+    <div class="sub">DeepSeek-R1/V4</div>
+  </div>
+</div>
+
+<!-- 趋势图 + 模型分布 -->
+<div class="main-row">
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">每日消耗趋势</span>
+    </div>
+    <canvas id="dailyChart"></canvas>
+  </div>
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">各模型用量分布</span>
+    </div>
+    <div class="model-list" id="modelList">
+      <div class="empty-state">暂无数据</div>
+    </div>
+    <canvas id="modelChart" style="margin-top:auto"></canvas>
+  </div>
+</div>
+
+<!-- 调用明细表格 -->
+<div class="bottom-section">
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Token 调用明细</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th><th>模型</th><th>提示Token</th><th>补全Token</th><th>缓存命中</th><th>推理Token</th><th>总计</th><th>耗时</th><th>费用</th><th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination-bar" id="pagination"></div>
+  </div>
+</div>
+
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
